@@ -433,26 +433,27 @@ def getattr_metric(data, key):
     return float(value)
 
 
+
 def compare_runs(base, opt):
 
     rows = []
 
     metrics = [
-        ("burned_area_ha", "Burned area (ha)"),
+        ("burned_area_ha", "Burned area (cells)"),
         ("containment_min", "Containment time (min)"),
         ("resource_units", "Suppression actions"),
         ("travel_cells", "Unit travel (cells)")
     ]
 
-    # -----------------------------------------------
-    # BUILD COMPARISON TABLE
-    # -----------------------------------------------
-
     for metric, label in metrics:
 
         baseline_value = getattr_metric(base, metric)
-
         optimized_value = getattr_metric(opt, metric)
+
+        # Convert Boolean arrays to numerical cell counts
+        if metric == "burned_area_ha":
+            baseline_value = int(np.asarray(baseline_value).sum())
+            optimized_value = int(np.asarray(optimized_value).sum())
 
         rows.append({
             "Metric": label,
@@ -466,55 +467,28 @@ def compare_runs(base, opt):
             "Value": optimized_value
         })
 
-    # -----------------------------------------------
-    # BURN REDUCTION
-    # -----------------------------------------------
+    br = int(np.asarray(base["burned_area_ha"]).sum())
+    orr = int(np.asarray(opt["burned_area_ha"]).sum())
 
-    br = getattr_metric(base, "burned_area_ha")
-
-    orr = getattr_metric(opt, "burned_area_ha")
-
-    if br > 0:
-
-        burn_reduction = (
-            (br - orr) / br
-        ) * 100
-
-    else:
-
-        burn_reduction = 0.0
-
-    # -----------------------------------------------
-    # RESOURCE REDUCTION
-    # -----------------------------------------------
-
-    base_resources = getattr_metric(
-        base, "resource_units"
+    burn_reduction = (
+        ((br - orr) / br) * 100 if br > 0 else 0.0
     )
 
-    opt_resources = getattr_metric(
-        opt, "resource_units"
+    base_resources = int(base["resource_units"])
+    opt_resources = int(opt["resource_units"])
+
+    resource_reduction = (
+        ((base_resources - opt_resources) / base_resources) * 100
+        if base_resources > 0 else 0.0
     )
-
-    if base_resources > 0:
-
-        resource_reduction = (
-            (base_resources - opt_resources)
-            / base_resources
-        ) * 100
-
-    else:
-
-        resource_reduction = 0.0
-
-    # -----------------------------------------------
-    # RETURN RESULTS
-    # -----------------------------------------------
 
     return {
         "rows": rows,
-
         "burn_reduction": float(burn_reduction),
-
         "resource_reduction": float(resource_reduction)
     }
+
+
+def getattr_metric(d, k):
+    return d[k]
+
