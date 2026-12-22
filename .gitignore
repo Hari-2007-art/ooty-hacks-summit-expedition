@@ -1,4 +1,3 @@
-
 # Environment variables and secrets
 .env
 .env.*
@@ -30,5 +29,6 @@ Thumbs.db
 # Temporary files
 *.tmp
 *.log
+
 # Local backup files
 *_backup.py

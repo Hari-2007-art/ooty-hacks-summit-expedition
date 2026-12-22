@@ -1,14 +1,105 @@
 # FIRELINE — Autonomous Wildfire Simulation & Containment Intelligence
 
-A software-only hackathon prototype for OOTY HACKS 2026 Mission 01.
+**Ooty Hacks 2026 | The Summit Expedition | Mission 01 — The Fireline**
 
-## Run on Windows
+FIRELINE is a software-based wildfire simulation and containment decision-support prototype. It models wildfire propagation across a spatial grid, evaluates environmental risk factors, and compares firefighting containment strategies through an interactive Streamlit dashboard.
+
+## Problem Statement
+
+Wildfire propagation is influenced by environmental conditions such as terrain, vegetation, moisture, temperature, and wind. Efficient containment requires understanding potential fire spread and allocating limited firefighting resources effectively.
+
+FIRELINE aims to provide an interactive platform for simulating wildfire scenarios and evaluating containment strategies.
+
+## Our Solution
+
+1. **Environmental data processing:** Import and prepare environmental datasets for simulation.
+2. **Risk assessment:** Calculate environmental risk using vegetation, moisture, slope, temperature, wind, and humidity.
+3. **Fire simulation:** Model fire propagation using a stochastic neighbourhood-based simulation.
+4. **Containment strategies:** Compare baseline and optimised firefighting allocation strategies.
+5. **Performance evaluation:** Compare simulation metrics under identical initial conditions.
+6. **Visualisation:** Display terrain, fire propagation, environmental risk, and firefighting units through an interactive dashboard.
+
+## Key Features
+
+- 64 × 64 simulation grid.
+- 100-metre cell convention.
+- 10-minute simulation time steps.
+- Environmental wildfire risk assessment.
+- Physics-inspired stochastic fire propagation.
+- Multiple simulated firefighting agents.
+- Baseline versus optimised strategy comparison.
+- Interactive 3D terrain and fire visualisation.
+- Dataset upload and configurable column mapping.
+- Adaption AI integration for data adaptation and analysis.
+
+## Architecture
+
+```text
+Environmental Datasets
+        |
+        v
+Data Cleaning and Preprocessing
+        |
+        v
+Environmental Grid Generation
+        |
+        v
+Risk Assessment
+        |
+        v
+Fire Propagation Simulation
+        |
+        v
+Firefighting Strategy Evaluation
+        |
+        v
+Baseline vs Optimised Comparison
+        |
+        v
+Streamlit Dashboard
+```
+
+Adaption AI provides an additional data adaptation and analysis workflow.
+
+## Adaption AI Integration
+
+FIRELINE integrates the Adaption AI platform through its Python SDK.
+
+The integration supports:
+- Uploading generated prompt/completion wildfire examples.
+- Preparing datasets for adaptation.
+- Starting adaptation runs.
+- Checking adaptation progress and status.
+- Retrieving available evaluation information.
+- Using the Responses API for wildfire-related analysis.
+
+Cloud operations require internet connectivity, an API key, and available credits.
+
+**Note:** Adaption dataset adaptation is a separate workflow from the local Random Forest wildfire-risk classifier.
+
+## Technology Stack
+
+| Technology | Purpose |
+|---|---|
+| Python | Core application |
+| NumPy | Numerical computation |
+| pandas | Dataset processing |
+| scikit-learn | Random Forest classifier |
+| Streamlit | Interactive dashboard |
+| Plotly | Interactive visualisation |
+| Adaption AI SDK | Dataset adaptation and AI analysis |
+
+## Setup and Run
+
+### Windows
+
 1. Install Python 3.10–3.12 (64-bit).
-2. Extract the ZIP.
-3. Double-click `run_windows.bat`.
-4. Wait for dependencies to install. Streamlit opens the dashboard in your browser.
+2. Clone the repository.
+3. Open the project directory.
+4. Run `run_windows.bat`.
 
-Or run manually:
+Alternatively, execute:
+
 ```powershell
 py -3 -m venv .venv
 .venv\Scripts\activate
@@ -16,52 +107,25 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-## Run on Linux/macOS
+### Linux/macOS
+
 ```bash
 chmod +x run_linux_mac.sh
 ./run_linux_mac.sh
 ```
 
-## Adaption AI
-1. Register using the organizer-provided referral link.
-2. Create an API key in Adaption Settings → API keys.
-3. Set it as an environment variable before launching.
+## Adaption AI Configuration
 
-PowerShell (current terminal):
+Create an API key in Adaption AI and configure it as an environment variable.
+
+PowerShell:
+
 ```powershell
 $env:ADAPTION_API_KEY="pt_live_your_key"
 streamlit run app.py
 ```
+
 Linux/macOS:
+
 ```bash
-export ADAPTION_API_KEY="pt_live_your_key"
-streamlit run app.py
-```
-
-The Adaption page uses the Responses API for analysis and can upload generated prompt/completion wildfire examples to Adaptive Data. Cloud operations require internet access, an active key, and credits. Do not put a real key in source code or the submission ZIP.
-
-## Dataset compatibility
-Upload CSV, XLSX, JSON, or Parquet. Use the column-mapping controls to map elevation, slope, vegetation/fuel, moisture, temperature, wind, coordinates, and optional observed fire/burn indicator. The app removes exact duplicate rows, imputes missing numeric values, normalizes mapped values, and bins coordinate data to a 64×64 grid when coordinates exist. Without coordinates, it maps rows in file order. Always verify units, time fields, and spatial conventions against the organizers' dataset specification.
-
-**Important:** The exact organizer dataset schema has not been provided in the current brief. This is configurable ingestion, not a guarantee that every arbitrary file can be interpreted correctly without mapping.
-
-## What is implemented
-- 64×64 grid, 100 m cell convention, 10-minute simulation steps.
-- Environmental risk surface using vegetation, moisture, slope, temperature, wind, and humidity.
-- Physics-inspired stochastic neighborhood fire spread.
-- Local Random Forest predictive classifier trained against synthetic proxy labels when no observed labels are supplied.
-- Multiple simulated firefighting agents with finite suppression radius.
-- Baseline vs optimized strategy comparison.
-- Rotatable 3D Plotly terrain with risk surface, fire cells, and agent markers.
-- Adaption Responses API and Adaptive Data integration path.
-
-## Scientific and operational limitations
-This is a prototype, not a certified wildfire forecast or emergency response system. The local Random Forest target is a synthetic physics-inspired proxy; its displayed holdout accuracy is not real-world predictive accuracy. The propagation engine is a simplified cellular simulation and should be calibrated/validated against organizer historical data before interpreting metrics. The prototype does not currently implement a full terrain-aware shortest-path planner, detailed water/cooldown accounting, or live satellite ingestion. The optimizer is a heuristic allocation policy.
-
-## Organizer test checklist
-- Confirm dataset columns, units, CRS, timestamps, missing-value codes, and grid orientation.
-- Map all core environmental layers, including wind direction if present (the current UI uses a scenario-level wind direction).
-- Verify that mandatory core simulation data is used rather than only the built-in demo.
-- Run both strategies with identical starting conditions.
-- Save evaluation metrics and document assumptions.
-- Configure and test Adaption API access before judging.
+export
