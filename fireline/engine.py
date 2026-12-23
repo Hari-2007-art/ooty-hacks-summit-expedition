@@ -393,15 +393,15 @@ def getattr_metric(data, key):
 # ============================================================
 
 
+
 def compare_runs(base, opt):
 
     rows = []
 
     def to_number(value):
+
         if isinstance(value, np.ndarray):
-            if value.dtype == bool:
-                return float(np.count_nonzero(value))
-            return float(np.sum(value))
+            return float(np.count_nonzero(value)) if value.dtype == bool else float(np.sum(value))
 
         if isinstance(value, (bool, np.bool_)):
             return float(int(value))
@@ -417,20 +417,18 @@ def compare_runs(base, opt):
 
     for metric, label in metrics:
 
-        baseline_value = to_number(base[metric])
-        optimized_value = to_number(opt[metric])
-
-        rows.append({
-            "Metric": label,
-            "Strategy": "Baseline",
-            "Value": baseline_value
-        })
-
-        rows.append({
-            "Metric": label,
-            "Strategy": "Optimized",
-            "Value": optimized_value
-        })
+        rows.extend([
+            {
+                "Metric": label,
+                "Strategy": "Baseline",
+                "Value": to_number(base[metric])
+            },
+            {
+                "Metric": label,
+                "Strategy": "Optimized",
+                "Value": to_number(opt[metric])
+            }
+        ])
 
     br = to_number(base["burned_area_ha"])
     orr = to_number(opt["burned_area_ha"])
@@ -452,6 +450,7 @@ def compare_runs(base, opt):
         "burn_reduction": float(burn_reduction),
         "resource_reduction": float(resource_reduction)
     }
+
 
 
     return {
