@@ -723,236 +723,297 @@ elif page == "Strategy Evaluation":
 
 
 # --------------------------------------------------
-# PAGE 4 - ADAPTION AI
+
+# --------------------------------------------------
+# PAGE 4 - ADAPTION AI (LOCAL DEMO MODE)
 # --------------------------------------------------
 
 elif page == "Adaption AI":
 
-    st.subheader("Adaption AI integration")
+    st.subheader("Adaption AI — Local Intelligence Mode")
 
-    st.write(
-        "Adaption AI provides cloud-based data adaptation and "
-        "AI-assisted operational analysis. The core FIRELINE "
-        "simulation continues to run locally."
+    st.info(
+        "Local demo mode is active. This page uses FIRELINE's "
+        "existing terrain data and risk engine. No external API "
+        "key or cloud credits are required."
     )
 
-    status = adaption_status()
+    # Calculate current wildfire risk
+    risk = np.asarray(risk_map(data, env), dtype=float)
+    risk = np.nan_to_num(risk, nan=0.0)
 
-    st.info(status)
-
-    st.divider()
-
-    # 1. AI operational analyst
-
-    st.markdown("#### 1. AI operational analyst")
+    st.markdown("### 1. Local AI operational analyst")
 
     prompt = st.text_area(
-        "Question for Adaption AI",
+        "Ask about the current wildfire conditions",
         "Explain the current wildfire risk pattern and "
-        "recommend which factors the response team should monitor.",
+        "which environmental factors should be monitored.",
         height=90
     )
 
-    if st.button(
-        "Ask Adaption AI",
-        type="primary"
-    ):
+    if st.button("Analyse wildfire conditions", type="primary"):
 
-        with st.spinner("Requesting Adaption inference..."):
+        mean_risk = float(np.mean(risk))
+        high_risk = int(np.sum(risk >= 0.65))
+        total_cells = risk.size
+        high_risk_percent = (
+            100 * high_risk / max(total_cells, 1)
+        )
 
-            result = ask_adaption(
-                prompt,
-                data,
-                env,
-                st.session_state.simulation
+        st.markdown("#### Local analysis report")
+
+        st.write(
+            f"**Your question:** {prompt}"
+        )
+
+        st.metric("Average risk score", f"{mean_risk:.3f}")
+        st.metric("High-risk grid cells", f"{high_risk:,}")
+        st.metric("High-risk area", f"{high_risk_percent:.1f}%")
+
+        st.markdown("#### Environmental conditions")
+
+        st.write(f"Wind speed: {env['wind_speed']} km/h")
+        st.write(f"Wind direction: {env['wind_dir']}°")
+        st.write(f"Temperature: {env['temperature']} °C")
+        st.write(f"Humidity: {env['humidity']}%")
+
+        if mean_risk >= 0.65:
+            st.warning(
+                "The current simulation indicates elevated grid risk. "
+                "Monitor the high-risk cells and changing environmental "
+                "conditions in the simulation."
+            )
+        elif mean_risk >= 0.35:
+            st.warning(
+                "The current simulation indicates moderate grid risk. "
+                "Continue monitoring wind, temperature, humidity "
+                "and the fire front."
+            )
+        else:
+            st.success(
+                "The current simulation indicates relatively lower "
+                "average grid risk. Continue monitoring changing conditions."
             )
 
-        st.markdown(result)
+        st.caption(
+            "This is a local rule-based analysis of simulated data, "
+            "not an external generative AI response or an emergency forecast."
+        )
 
     st.divider()
 
-    # 2. Prepare dataset and estimate credits
+    # --------------------------------------------------
+    # 2. PREPARE LOCAL TRAINING DATA
+    # --------------------------------------------------
 
-    st.markdown("#### 2. Prepare wildfire training data")
+    st.markdown("### 2. Prepare wildfire training data")
 
     st.write(
-        "Generate synthetic environmental risk examples, "
-        "upload them to Adaption, and estimate the adaptation cost."
+        "Generate a structured dataset from FIRELINE's terrain "
+        "and environmental risk layers."
     )
 
-    if st.button("Prepare dataset and estimate credits"):
+    if st.button("Generate local training dataset"):
 
-        with st.spinner("Preparing and uploading dataset..."):
+        try:
+            dataset_columns = {}
 
-            result = prepare_adaption_data(data, env)
+            for key, value in data.items():
 
-        st.json(result)
+                array = np.asarray(value)
 
-        if result.get("status") == "estimated":
-
-            st.session_state.adaption_dataset_id = result["dataset_id"]
-
-            st.session_state.adaption_run_result = None
-
-            st.session_state.adaption_status_result = None
-
-            st.session_state.adaption_evaluation_result = None
-
-            st.success(
-                "Dataset prepared and credit estimate received."
-            )
-
-    st.divider()
-
-    # 3. Start actual adaptation
-
-    st.markdown("#### 3. Start dataset adaptation")
-
-    dataset_id = st.session_state.adaption_dataset_id
-
-    if dataset_id:
-
-        st.write("Current dataset ID:")
-
-        st.code(dataset_id)
-
-        st.warning(
-            "Starting adaptation may consume Adaption AI credits. "
-            "Review the estimate before proceeding."
-        )
-
-        # Do not submit the already-started run a second time.
-        run_already_submitted = (
-            st.session_state.adaption_run_result is not None
-            and st.session_state.adaption_run_result.get("status") == "submitted"
-        )
-
-        if run_already_submitted:
-
-            st.success(
-                "An adaptation request has already been submitted."
-            )
-
-        else:
-
-            if st.button("Start actual adaptation run"):
-
-                with st.spinner("Submitting adaptation request..."):
-
-                    result = start_adaption_run(dataset_id)
-
-                st.session_state.adaption_run_result = result
-
-                st.json(result)
-
-                if result.get("status") == "submitted":
-
-                    st.session_state.adaption_dataset_id = (
-                        result.get("dataset_id") or dataset_id
+                if (
+                    array.shape == risk.shape
+                    and np.issubdtype(array.dtype, np.number)
+                ):
+                    dataset_columns[key] = (
+                        np.nan_to_num(array.astype(float)).ravel()
                     )
 
-                    st.session_state.adaption_status_result = None
+            dataset_columns["wind_speed"] = np.full(
+                risk.size, env["wind_speed"]
+            )
 
-                    st.session_state.adaption_evaluation_result = None
+            dataset_columns["wind_direction"] = np.full(
+                risk.size, env["wind_dir"]
+            )
 
-                    st.success(
-                        "Adaptation request submitted."
-                    )
+            dataset_columns["temperature"] = np.full(
+                risk.size, env["temperature"]
+            )
 
-    else:
+            dataset_columns["humidity"] = np.full(
+                risk.size, env["humidity"]
+            )
 
-        st.info(
-            "Prepare a dataset and estimate credits before starting adaptation."
+            dataset_columns["risk_score"] = risk.ravel()
+
+            dataset_columns["high_risk"] = (
+                risk.ravel() >= 0.65
+            ).astype(int)
+
+            training_df = pd.DataFrame(dataset_columns)
+
+            st.session_state.local_adaption_dataset = training_df
+            st.session_state.local_adaption_result = None
+
+            st.success("Local training dataset generated successfully.")
+
+        except Exception as e:
+            st.error(f"Dataset generation failed: {e}")
+
+    if "local_adaption_dataset" in st.session_state:
+
+        training_df = st.session_state.local_adaption_dataset
+
+        st.markdown("#### Dataset overview")
+
+        c1, c2, c3 = st.columns(3)
+
+        c1.metric("Records", f"{len(training_df):,}")
+        c2.metric("Features", str(len(training_df.columns) - 2))
+        c3.metric(
+            "High-risk records",
+            f"{int(training_df['high_risk'].sum()):,}"
+        )
+
+        st.dataframe(
+            training_df.head(10),
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.download_button(
+            "Download wildfire training dataset",
+            training_df.to_csv(index=False),
+            "fireline_local_training_data.csv",
+            "text/csv"
         )
 
     st.divider()
 
-    # 4. Check adaptation status
+    # --------------------------------------------------
+    # 3. LOCAL DATA ADAPTATION
+    # --------------------------------------------------
 
-    st.markdown("#### 4. Check adaptation progress")
+    st.markdown("### 3. Start local dataset adaptation")
 
-    dataset_id = st.session_state.adaption_dataset_id
+    if "local_adaption_dataset" in st.session_state:
 
-    if dataset_id:
+        st.write(
+            "Normalize the numerical input features and prepare "
+            "the dataset for local model training."
+        )
 
-        if st.button("Check Adaption status"):
+        if st.button("Run local dataset adaptation", type="primary"):
 
-            with st.spinner("Checking dataset status..."):
+            training_df = st.session_state.local_adaption_dataset.copy()
 
-                result = check_adaption_status(dataset_id)
+            feature_columns = [
+                column
+                for column in training_df.select_dtypes(
+                    include=[np.number]
+                ).columns
+                if column not in ["risk_score", "high_risk"]
+            ]
 
-            st.session_state.adaption_status_result = result
+            adapted_df = training_df.copy()
 
-        if st.session_state.adaption_status_result:
+            for column in feature_columns:
 
-            current_status = st.session_state.adaption_status_result
+                mean_value = adapted_df[column].mean()
+                std_value = adapted_df[column].std()
 
-            st.json(current_status)
+                if pd.isna(std_value) or std_value == 0:
+                    std_value = 1.0
 
-            status_value = current_status.get("status")
+                adapted_df[column] = (
+                    adapted_df[column] - mean_value
+                ) / std_value
 
-            if status_value == "succeeded":
+            st.session_state.local_adapted_dataset = adapted_df
+            st.session_state.local_adaption_result = {
+                "status": "completed",
+                "records": len(adapted_df),
+                "features": len(feature_columns)
+            }
 
-                st.success(
-                    "Dataset adaptation completed."
-                )
+            st.success("Local dataset adaptation completed.")
 
-                if st.button("View adaptation evaluation"):
+        if st.session_state.get("local_adaption_result"):
 
-                    with st.spinner("Retrieving evaluation..."):
+            result = st.session_state.local_adaption_result
 
-                        evaluation = get_adaption_evaluation(
-                            dataset_id
-                        )
+            st.json(result)
 
-                    st.session_state.adaption_evaluation_result = evaluation
-
-            elif status_value == "failed":
-
-                st.error(
-                    "Adaptation failed. Review the error details above."
-                )
-
-            elif status_value == "running":
-
-                st.info(
-                    "Adaptation is currently running."
-                )
-
-            elif status_value == "pending":
-
-                st.info(
-                    "Adaptation is pending."
-                )
-
-            elif status_value == "awaiting_input":
-
-                st.warning(
-                    "The dataset is waiting for an adaptation request."
-                )
-
-        if st.session_state.adaption_evaluation_result:
-
-            st.markdown("#### Adaptation evaluation")
-
-            st.json(
-                st.session_state.adaption_evaluation_result
+            st.download_button(
+                "Download adapted dataset",
+                st.session_state.local_adapted_dataset.to_csv(
+                    index=False
+                ),
+                "fireline_adapted_dataset.csv",
+                "text/csv"
             )
 
     else:
-
         st.info(
-            "No Adaption dataset is currently selected."
+            "Generate the local training dataset before starting adaptation."
         )
+
+    st.divider()
+
+    # --------------------------------------------------
+    # 4. LOCAL MODEL TRAINING AND EVALUATION
+    # --------------------------------------------------
+
+    st.markdown("### 4. Train and evaluate the local model")
+
+    st.write(
+        "Train FIRELINE's existing Random Forest predictor "
+        "and display its holdout proxy-label evaluation."
+    )
+
+    if st.button("Train local Random Forest model"):
+
+        try:
+            with st.spinner("Training local predictive model..."):
+
+                model, score, features = train_predictor(data, env)
+
+                st.session_state.local_adaption_model_score = score
+                st.session_state.local_adaption_model_features = features
+
+            st.success("Local model training completed.")
+
+        except Exception as e:
+            st.error(f"Model training failed: {e}")
+
+    if "local_adaption_model_score" in st.session_state:
+
+        st.metric(
+            "Holdout proxy-label accuracy",
+            f"{st.session_state.local_adaption_model_score:.1%}"
+        )
+
+        st.write(
+            "**Model features:**",
+            ", ".join(
+                st.session_state.local_adaption_model_features
+            )
+        )
+
+        st.caption(
+            "This score measures performance against simulated proxy labels. "
+            "It is not validated real-world wildfire prediction accuracy."
+        )
+
+    st.divider()
 
     st.caption(
-        "Adaption cloud operations require internet access and may consume "
-        "credits. Synthetic proxy-risk examples are not real wildfire "
-        "observations or validated future-spread predictions."
+        "FIRELINE Local Demo Mode does not submit cloud jobs, "
+        "consume external credits, or claim a live Adaption AI connection."
     )
 
-
-# --------------------------------------------------
 # PAGE 5 - ABOUT & SUBMISSION
 # --------------------------------------------------
 
