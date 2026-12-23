@@ -58,7 +58,7 @@ def _features(grid, env):
 
 
 # ============================================================
-# 3. TRAIN RANDOM FOREST PREDICTOR
+# 3. RANDOM FOREST PREDICTOR
 # ============================================================
 
 def train_predictor(grid, env):
@@ -72,16 +72,6 @@ def train_predictor(grid, env):
     y = (
         risk + rng.normal(0, 0.055, len(risk)) > 0.53
     ).astype(int)
-
-    # Handle datasets where only one target class exists.
-
-    unique, counts = np.unique(y, return_counts=True)
-
-    if len(unique) < 2 or np.min(counts) < 2:
-        raise ValueError(
-            "Insufficient samples from both risk classes. "
-            "Check the environmental dataset."
-        )
 
     Xtr, Xte, ytr, yte = train_test_split(
         X,
@@ -138,14 +128,12 @@ def _spread_probability(risk, grid, env, dy, dx):
         * min(env["wind_speed"] / 40, 1)
     )
 
-    elevation = np.asarray(grid["elevation"])
-
     uphill = np.maximum(
         0,
         (
-            elevation
+            grid["elevation"]
             - np.roll(
-                elevation,
+                grid["elevation"],
                 shift=(dy, dx),
                 axis=(0, 1)
             )
@@ -178,9 +166,7 @@ def simulate(
 
     risk = risk_map(grid, env)
 
-    fire = np.asarray(
-        grid["initial_fire"], dtype=bool
-    ).copy()
+    fire = grid["initial_fire"].astype(bool).copy()
 
     rows, cols = fire.shape
 
@@ -207,10 +193,14 @@ def simulate(
     cooldown = [0 for _ in agents]
 
     neighbors = [
-        (-1, 0), (1, 0),
-        (0, -1), (0, 1),
-        (-1, -1), (-1, 1),
-        (1, -1), (1, 1)
+        (-1, 0),
+        (1, 0),
+        (0, -1),
+        (0, 1),
+        (-1, -1),
+        (-1, 1),
+        (1, -1),
+        (1, 1)
     ]
 
     for t in range(steps):
@@ -219,7 +209,9 @@ def simulate(
 
         if len(fx) == 0:
 
-            contained = t * 10
+            contained = (
+                t * 10 if contained is None else contained
+            )
 
             frames.append({
                 "fire": fire.copy(),
@@ -243,7 +235,7 @@ def simulate(
                 ty = int(fy[target_idx])
                 tx = int(fx[target_idx])
 
-            # OPTIMIZED STRATEGY
+            # AI-ASSISTED STRATEGY
 
             else:
 
@@ -321,7 +313,7 @@ def simulate(
                 dx
             )
 
-            # Prevent wrap-around propagation.
+            # Prevent wrap-around propagation
 
             if dy == -1:
                 shifted[-1, :] = False
@@ -346,6 +338,8 @@ def simulate(
 
             nxt |= ignition
 
+        # PRESERVE BOUNDARIES
+
         nxt[0, :] |= fire[0, :]
         nxt[-1, :] |= fire[-1, :]
 
@@ -361,32 +355,45 @@ def simulate(
             "agents": agents.copy()
         })
 
-    # BURNED AREA
+    # ========================================================
+    # 6. BURNED AREA CALCULATION
+    # ========================================================
 
     burned_count = int(np.sum(burned))
 
-    # 100 m x 100 m = 1 hectare per cell.
+    # Assuming each cell represents 100m x 100m.
+    # One cell = one hectare.
 
     burned_area_ha = float(burned_count)
 
     return {
         "frames": frames,
+
         "burned_cells": burned_count,
+
         "burned_area_ha": burned_area_ha,
+
+        # Boolean map for visualization
         "burned_mask": burned.copy(),
+
         "initial_fire": initial.copy(),
+
         "containment_min": (
-            contained if contained is not None
+            contained
+            if contained is not None
             else steps * 10
         ),
+
         "resource_units": used,
+
         "travel_cells": travel,
+
         "strategy": strategy
     }
 
 
 # ============================================================
-# 6. METRIC CONVERSION
+# 7. METRIC HELPER
 # ============================================================
 
 def getattr_metric(data, key):
@@ -405,51 +412,19 @@ def getattr_metric(data, key):
 
 
 # ============================================================
-# 7. BASELINE VS AI-ASSISTED COMPARISON
+# 8. BASELINE VS AI-ASSISTED COMPARISON
 # ============================================================
 
 def compare_runs(base, opt):
 
     rows = []
 
-    # Support both current and older simulation results.
-
-    def get_burned_area(data):
-
-        if "burned_cells" in data:
-            return float(data["burned_cells"])
-
-        value = data["burned_area_ha"]
-
-        if isinstance(value, np.ndarray):
-            return float(np.sum(value))
-
-        return float(value)
-
-    br = get_burned_area(base)
-    orr = get_burned_area(opt)
-
     metrics = [
+        ("burned_area_ha", "Burned area (ha)"),
         ("containment_min", "Containment time (min)"),
         ("resource_units", "Suppression actions"),
         ("travel_cells", "Unit travel (cells)")
     ]
-
-    # BURNED AREA COMPARISON
-
-    rows.append({
-        "Metric": "Burned area (ha)",
-        "Strategy": "Baseline",
-        "Value": br
-    })
-
-    rows.append({
-        "Metric": "Burned area (ha)",
-        "Strategy": "Optimized",
-        "Value": orr
-    })
-
-    # OTHER METRICS
 
     for metric, label in metrics:
 
@@ -471,6 +446,10 @@ def compare_runs(base, opt):
 
     # BURN REDUCTION
 
+    br = float(getattr_metric(base, "burned_area_ha"))
+
+    orr = float(getattr_metric(opt, "burned_area_ha"))
+
     burn_reduction = (
         ((br - orr) / br) * 100
         if br > 0 else 0.0
@@ -478,19 +457,23 @@ def compare_runs(base, opt):
 
     # RESOURCE REDUCTION
 
-    base_resources = float(base["resource_units"])
-    opt_resources = float(opt["resource_units"])
+    base_resources = float(
+        getattr_metric(base, "resource_units")
+    )
+
+    opt_resources = float(
+        getattr_metric(opt, "resource_units")
+    )
 
     resource_reduction = (
-        (
-            (base_resources - opt_resources)
-            / base_resources
-        ) * 100
+        ((base_resources - opt_resources) / base_resources) * 100
         if base_resources > 0 else 0.0
     )
 
     return {
         "rows": rows,
+
         "burn_reduction": float(burn_reduction),
+
         "resource_reduction": float(resource_reduction)
     }
