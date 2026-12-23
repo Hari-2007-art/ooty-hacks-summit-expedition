@@ -12,9 +12,9 @@ from sklearn.metrics import accuracy_score
 
 def risk_map(grid, env):
 
-    veg = grid["vegetation"]
-    moist = grid["moisture"]
-    slope = grid["slope"] / 45
+    veg = np.asarray(grid["vegetation"], dtype=float)
+    moist = np.asarray(grid["moisture"], dtype=float)
+    slope = np.asarray(grid["slope"], dtype=float) / 45
 
     temp = np.clip(
         (env["temperature"] - 10) / 38, 0, 1
@@ -51,11 +51,9 @@ def _features(grid, env):
         grid["slope"] / 45,
         grid["vegetation"],
         grid["moisture"],
-
         np.full(shape, env["temperature"] / 50),
         np.full(shape, env["wind_speed"] / 60),
         np.full(shape, env["humidity"] / 100)
-
     ], axis=-1)
 
 
@@ -69,14 +67,21 @@ def train_predictor(grid, env):
 
     risk = risk_map(grid, env).ravel()
 
-    # Synthetic proxy targets when historical labels
-    # are not available.
-
     rng = np.random.default_rng(11)
 
     y = (
         risk + rng.normal(0, 0.055, len(risk)) > 0.53
     ).astype(int)
+
+    # Handle datasets where only one target class exists.
+
+    unique, counts = np.unique(y, return_counts=True)
+
+    if len(unique) < 2 or np.min(counts) < 2:
+        raise ValueError(
+            "Insufficient samples from both risk classes. "
+            "Check the environmental dataset."
+        )
 
     Xtr, Xte, ytr, yte = train_test_split(
         X,
@@ -133,12 +138,14 @@ def _spread_probability(risk, grid, env, dy, dx):
         * min(env["wind_speed"] / 40, 1)
     )
 
+    elevation = np.asarray(grid["elevation"])
+
     uphill = np.maximum(
         0,
         (
-            grid["elevation"]
+            elevation
             - np.roll(
-                grid["elevation"],
+                elevation,
                 shift=(dy, dx),
                 axis=(0, 1)
             )
@@ -171,7 +178,9 @@ def simulate(
 
     risk = risk_map(grid, env)
 
-    fire = grid["initial_fire"].astype(bool).copy()
+    fire = np.asarray(
+        grid["initial_fire"], dtype=bool
+    ).copy()
 
     rows, cols = fire.shape
 
@@ -187,7 +196,6 @@ def simulate(
     ]
 
     initial = fire.copy()
-
     burned = fire.copy()
 
     frames = []
@@ -199,17 +207,11 @@ def simulate(
     cooldown = [0 for _ in agents]
 
     neighbors = [
-        (-1, 0),
-        (1, 0),
-        (0, -1),
-        (0, 1),
-        (-1, -1),
-        (-1, 1),
-        (1, -1),
-        (1, 1)
+        (-1, 0), (1, 0),
+        (0, -1), (0, 1),
+        (-1, -1), (-1, 1),
+        (1, -1), (1, 1)
     ]
-
-    # Simulation loop
 
     for t in range(steps):
 
@@ -217,9 +219,7 @@ def simulate(
 
         if len(fx) == 0:
 
-            contained = (
-                t * 10 if contained is None else contained
-            )
+            contained = t * 10
 
             frames.append({
                 "fire": fire.copy(),
@@ -232,9 +232,7 @@ def simulate(
 
         for idx, (ay, ax) in enumerate(agents):
 
-            # ----------------------------------------
             # BASELINE STRATEGY
-            # ----------------------------------------
 
             if strategy == "baseline":
 
@@ -245,9 +243,7 @@ def simulate(
                 ty = int(fy[target_idx])
                 tx = int(fx[target_idx])
 
-            # ----------------------------------------
             # OPTIMIZED STRATEGY
-            # ----------------------------------------
 
             else:
 
@@ -266,7 +262,7 @@ def simulate(
                 ty = int(fy[target_idx])
                 tx = int(fx[target_idx])
 
-            # Move firefighting unit
+            # MOVE UNIT
 
             ny = ay + int(np.sign(ty - ay))
             nx = ax + int(np.sign(tx - ax))
@@ -275,9 +271,7 @@ def simulate(
 
             new_agents.append((ny, nx))
 
-            # ----------------------------------------
             # FIRE SUPPRESSION
-            # ----------------------------------------
 
             radius = 2 if strategy == "optimized" else 1
 
@@ -307,9 +301,7 @@ def simulate(
 
         agents = new_agents
 
-        # --------------------------------------------
         # FIRE PROPAGATION
-        # --------------------------------------------
 
         nxt = fire.copy()
 
@@ -329,7 +321,7 @@ def simulate(
                 dx
             )
 
-            # Prevent wrap-around propagation
+            # Prevent wrap-around propagation.
 
             if dy == -1:
                 shifted[-1, :] = False
@@ -354,8 +346,6 @@ def simulate(
 
             nxt |= ignition
 
-        # Preserve existing boundary fire cells
-
         nxt[0, :] |= fire[0, :]
         nxt[-1, :] |= fire[-1, :]
 
@@ -371,89 +361,101 @@ def simulate(
             "agents": agents.copy()
         })
 
-    # ====================================================
-    # 6. CORRECT BURNED AREA CALCULATION
-    # ====================================================
+    # BURNED AREA
 
     burned_count = int(np.sum(burned))
 
-    # Each grid cell represents 100 m x 100 m.
-    # Therefore, one cell = 1 hectare.
+    # 100 m x 100 m = 1 hectare per cell.
 
     burned_area_ha = float(burned_count)
 
     return {
         "frames": frames,
-
         "burned_cells": burned_count,
-
-        # Numeric value for comparison and charts
         "burned_area_ha": burned_area_ha,
-
-        # Boolean array preserved for visualization
         "burned_mask": burned.copy(),
-
         "initial_fire": initial.copy(),
-
         "containment_min": (
-            contained
-            if contained is not None
+            contained if contained is not None
             else steps * 10
         ),
-
         "resource_units": used,
-
         "travel_cells": travel,
-
         "strategy": strategy
     }
 
 
 # ============================================================
-# 7. BASELINE VS AI-ASSISTED COMPARISON
+# 6. METRIC CONVERSION
 # ============================================================
 
 def getattr_metric(data, key):
 
     value = data[key]
 
-    # Convert Boolean arrays into numeric counts
-    # for compatibility with older simulation results.
-
     if isinstance(value, np.ndarray):
-
-        if value.dtype == bool:
-            return float(np.sum(value))
 
         return float(np.sum(value))
 
     if isinstance(value, (bool, np.bool_)):
+
         return int(value)
 
     return float(value)
 
 
+# ============================================================
+# 7. BASELINE VS AI-ASSISTED COMPARISON
+# ============================================================
 
 def compare_runs(base, opt):
 
     rows = []
 
+    # Support both current and older simulation results.
+
+    def get_burned_area(data):
+
+        if "burned_cells" in data:
+            return float(data["burned_cells"])
+
+        value = data["burned_area_ha"]
+
+        if isinstance(value, np.ndarray):
+            return float(np.sum(value))
+
+        return float(value)
+
+    br = get_burned_area(base)
+    orr = get_burned_area(opt)
+
     metrics = [
-        ("burned_area_ha", "Burned area (cells)"),
         ("containment_min", "Containment time (min)"),
         ("resource_units", "Suppression actions"),
         ("travel_cells", "Unit travel (cells)")
     ]
 
+    # BURNED AREA COMPARISON
+
+    rows.append({
+        "Metric": "Burned area (ha)",
+        "Strategy": "Baseline",
+        "Value": br
+    })
+
+    rows.append({
+        "Metric": "Burned area (ha)",
+        "Strategy": "Optimized",
+        "Value": orr
+    })
+
+    # OTHER METRICS
+
     for metric, label in metrics:
 
         baseline_value = getattr_metric(base, metric)
-        optimized_value = getattr_metric(opt, metric)
 
-        # Convert Boolean arrays to numerical cell counts
-        if metric == "burned_area_ha":
-            baseline_value = int(np.asarray(baseline_value).sum())
-            optimized_value = int(np.asarray(optimized_value).sum())
+        optimized_value = getattr_metric(opt, metric)
 
         rows.append({
             "Metric": label,
@@ -467,18 +469,23 @@ def compare_runs(base, opt):
             "Value": optimized_value
         })
 
-    br = int(np.asarray(base["burned_area_ha"]).sum())
-    orr = int(np.asarray(opt["burned_area_ha"]).sum())
+    # BURN REDUCTION
 
     burn_reduction = (
-        ((br - orr) / br) * 100 if br > 0 else 0.0
+        ((br - orr) / br) * 100
+        if br > 0 else 0.0
     )
 
-    base_resources = int(base["resource_units"])
-    opt_resources = int(opt["resource_units"])
+    # RESOURCE REDUCTION
+
+    base_resources = float(base["resource_units"])
+    opt_resources = float(opt["resource_units"])
 
     resource_reduction = (
-        ((base_resources - opt_resources) / base_resources) * 100
+        (
+            (base_resources - opt_resources)
+            / base_resources
+        ) * 100
         if base_resources > 0 else 0.0
     )
 
@@ -487,8 +494,3 @@ def compare_runs(base, opt):
         "burn_reduction": float(burn_reduction),
         "resource_reduction": float(resource_reduction)
     }
-
-
-def getattr_metric(d, k):
-    return d[k]
-
