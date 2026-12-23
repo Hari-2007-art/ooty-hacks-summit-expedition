@@ -392,9 +392,21 @@ def getattr_metric(data, key):
 # 8. BASELINE VS AI-ASSISTED COMPARISON
 # ============================================================
 
+
 def compare_runs(base, opt):
 
     rows = []
+
+    def to_number(value):
+        if isinstance(value, np.ndarray):
+            if value.dtype == bool:
+                return float(np.count_nonzero(value))
+            return float(np.sum(value))
+
+        if isinstance(value, (bool, np.bool_)):
+            return float(int(value))
+
+        return float(value)
 
     metrics = [
         ("burned_area_ha", "Burned area (ha)"),
@@ -405,8 +417,8 @@ def compare_runs(base, opt):
 
     for metric, label in metrics:
 
-        baseline_value = getattr_metric(base, metric)
-        optimized_value = getattr_metric(opt, metric)
+        baseline_value = to_number(base[metric])
+        optimized_value = to_number(opt[metric])
 
         rows.append({
             "Metric": label,
@@ -420,21 +432,27 @@ def compare_runs(base, opt):
             "Value": optimized_value
         })
 
-    br = getattr_metric(base, "burned_area_ha")
-    opt_burn = getattr_metric(opt, "burned_area_ha")
+    br = to_number(base["burned_area_ha"])
+    orr = to_number(opt["burned_area_ha"])
 
     burn_reduction = (
-        ((br - opt_burn) / br) * 100
-        if br > 0 else 0.0
+        100 * (br - orr) / max(br, 1)
     )
 
-    base_resources = getattr_metric(base, "resource_units")
-    opt_resources = getattr_metric(opt, "resource_units")
+    base_resources = to_number(base["resource_units"])
+    opt_resources = to_number(opt["resource_units"])
 
     resource_reduction = (
-        ((base_resources - opt_resources) / base_resources) * 100
-        if base_resources > 0 else 0.0
+        100 * (base_resources - opt_resources)
+        / max(base_resources, 1)
     )
+
+    return {
+        "rows": rows,
+        "burn_reduction": float(burn_reduction),
+        "resource_reduction": float(resource_reduction)
+    }
+
 
     return {
         "rows": rows,
