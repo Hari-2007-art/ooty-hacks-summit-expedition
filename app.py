@@ -723,297 +723,137 @@ elif page == "Strategy Evaluation":
 
 
 # --------------------------------------------------
-
-# --------------------------------------------------
 # PAGE 4 - ADAPTION AI (LOCAL DEMO MODE)
 # --------------------------------------------------
 
 elif page == "Adaption AI":
 
-    st.subheader("Adaption AI — Local Intelligence Mode")
+    st.subheader("Adaption AI — Local Intelligence Demo")
+    st.success("Local demo mode is active. No API key or cloud credits are required.")
 
-    st.info(
-        "Local demo mode is active. This page uses FIRELINE's "
-        "existing terrain data and risk engine. No external API "
-        "key or cloud credits are required."
-    )
-
-    # Calculate current wildfire risk
     risk = np.asarray(risk_map(data, env), dtype=float)
-    risk = np.nan_to_num(risk, nan=0.0)
+    risk = np.nan_to_num(risk, nan=0.0, posinf=1.0, neginf=0.0)
 
+    # 1. Local operational analyst
     st.markdown("### 1. Local AI operational analyst")
-
     prompt = st.text_area(
         "Ask about the current wildfire conditions",
-        "Explain the current wildfire risk pattern and "
-        "which environmental factors should be monitored.",
-        height=90
+        "Explain the current wildfire risk pattern and which environmental factors should be monitored.",
+        key="local_adaption_question"
     )
 
-    if st.button("Analyse wildfire conditions", type="primary"):
-
+    if st.button("Analyse wildfire conditions", key="local_analyse"):
         mean_risk = float(np.mean(risk))
-        high_risk = int(np.sum(risk >= 0.65))
-        total_cells = risk.size
-        high_risk_percent = (
-            100 * high_risk / max(total_cells, 1)
-        )
-
-        st.markdown("#### Local analysis report")
-
-        st.write(
-            f"**Your question:** {prompt}"
-        )
-
-        st.metric("Average risk score", f"{mean_risk:.3f}")
-        st.metric("High-risk grid cells", f"{high_risk:,}")
-        st.metric("High-risk area", f"{high_risk_percent:.1f}%")
-
-        st.markdown("#### Environmental conditions")
-
-        st.write(f"Wind speed: {env['wind_speed']} km/h")
-        st.write(f"Wind direction: {env['wind_dir']}°")
-        st.write(f"Temperature: {env['temperature']} °C")
-        st.write(f"Humidity: {env['humidity']}%")
-
+        high_risk_cells = int(np.count_nonzero(risk >= 0.65))
+        total_cells = int(risk.size)
+        st.write("**Question:**", prompt)
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Average risk score", f"{mean_risk:.3f}")
+        c2.metric("High-risk cells", f"{high_risk_cells:,}")
+        c3.metric("High-risk share", f"{100 * high_risk_cells / max(total_cells, 1):.1f}%")
+        st.write(f"**Wind:** {env['wind_speed']} km/h, direction {env['wind_dir']}°")
+        st.write(f"**Temperature:** {env['temperature']} °C")
+        st.write(f"**Humidity:** {env['humidity']}%")
         if mean_risk >= 0.65:
-            st.warning(
-                "The current simulation indicates elevated grid risk. "
-                "Monitor the high-risk cells and changing environmental "
-                "conditions in the simulation."
-            )
+            st.warning("The simulation indicates elevated average grid risk. Continue monitoring changing conditions.")
         elif mean_risk >= 0.35:
-            st.warning(
-                "The current simulation indicates moderate grid risk. "
-                "Continue monitoring wind, temperature, humidity "
-                "and the fire front."
-            )
+            st.info("The simulation indicates moderate average grid risk. Monitor the fire front and environmental inputs.")
         else:
-            st.success(
-                "The current simulation indicates relatively lower "
-                "average grid risk. Continue monitoring changing conditions."
-            )
-
-        st.caption(
-            "This is a local rule-based analysis of simulated data, "
-            "not an external generative AI response or an emergency forecast."
-        )
+            st.success("The simulation indicates relatively lower average grid risk. Conditions can still change.")
+        st.caption("This is local, rule-based analysis of simulated data—not an external generative AI response or an emergency forecast.")
 
     st.divider()
 
-    # --------------------------------------------------
-    # 2. PREPARE LOCAL TRAINING DATA
-    # --------------------------------------------------
-
+    # 2. Generate a local training dataset
     st.markdown("### 2. Prepare wildfire training data")
+    st.write("Create a structured dataset from the current FIRELINE grid and environmental settings.")
 
-    st.write(
-        "Generate a structured dataset from FIRELINE's terrain "
-        "and environmental risk layers."
-    )
-
-    if st.button("Generate local training dataset"):
-
-        try:
-            dataset_columns = {}
-
-            for key, value in data.items():
-
-                array = np.asarray(value)
-
-                if (
-                    array.shape == risk.shape
-                    and np.issubdtype(array.dtype, np.number)
-                ):
-                    dataset_columns[key] = (
-                        np.nan_to_num(array.astype(float)).ravel()
-                    )
-
-            dataset_columns["wind_speed"] = np.full(
-                risk.size, env["wind_speed"]
-            )
-
-            dataset_columns["wind_direction"] = np.full(
-                risk.size, env["wind_dir"]
-            )
-
-            dataset_columns["temperature"] = np.full(
-                risk.size, env["temperature"]
-            )
-
-            dataset_columns["humidity"] = np.full(
-                risk.size, env["humidity"]
-            )
-
-            dataset_columns["risk_score"] = risk.ravel()
-
-            dataset_columns["high_risk"] = (
-                risk.ravel() >= 0.65
-            ).astype(int)
-
-            training_df = pd.DataFrame(dataset_columns)
-
-            st.session_state.local_adaption_dataset = training_df
-            st.session_state.local_adaption_result = None
-
-            st.success("Local training dataset generated successfully.")
-
-        except Exception as e:
-            st.error(f"Dataset generation failed: {e}")
+    if st.button("Generate local training dataset", key="local_generate_dataset"):
+        columns = {}
+        for name, value in data.items():
+            arr = np.asarray(value)
+            if arr.shape == risk.shape and np.issubdtype(arr.dtype, np.number):
+                columns[name] = np.nan_to_num(arr.astype(float)).ravel()
+        columns["risk_score"] = risk.ravel()
+        columns["wind_speed"] = np.full(risk.size, float(env["wind_speed"]))
+        columns["wind_direction"] = np.full(risk.size, float(env["wind_dir"]))
+        columns["temperature"] = np.full(risk.size, float(env["temperature"]))
+        columns["humidity"] = np.full(risk.size, float(env["humidity"]))
+        columns["high_risk_proxy_label"] = (risk.ravel() >= 0.65).astype(int)
+        st.session_state.local_adaption_dataset = pd.DataFrame(columns)
+        st.session_state.pop("local_adapted_dataset", None)
+        st.success("Local training dataset generated.")
 
     if "local_adaption_dataset" in st.session_state:
-
         training_df = st.session_state.local_adaption_dataset
-
-        st.markdown("#### Dataset overview")
-
-        c1, c2, c3 = st.columns(3)
-
-        c1.metric("Records", f"{len(training_df):,}")
-        c2.metric("Features", str(len(training_df.columns) - 2))
-        c3.metric(
-            "High-risk records",
-            f"{int(training_df['high_risk'].sum()):,}"
-        )
-
-        st.dataframe(
-            training_df.head(10),
-            use_container_width=True,
-            hide_index=True
-        )
-
+        a, b, c = st.columns(3)
+        a.metric("Records", f"{len(training_df):,}")
+        b.metric("Columns", len(training_df.columns))
+        c.metric("High-risk proxy labels", f"{int(training_df['high_risk_proxy_label'].sum()):,}")
+        st.dataframe(training_df.head(10), use_container_width=True, hide_index=True)
         st.download_button(
             "Download wildfire training dataset",
             training_df.to_csv(index=False),
             "fireline_local_training_data.csv",
-            "text/csv"
+            "text/csv",
+            key="download_local_training"
         )
 
     st.divider()
 
-    # --------------------------------------------------
-    # 3. LOCAL DATA ADAPTATION
-    # --------------------------------------------------
-
+    # 3. Normalize/adapt the local dataset
     st.markdown("### 3. Start local dataset adaptation")
-
     if "local_adaption_dataset" in st.session_state:
-
-        st.write(
-            "Normalize the numerical input features and prepare "
-            "the dataset for local model training."
-        )
-
-        if st.button("Run local dataset adaptation", type="primary"):
-
-            training_df = st.session_state.local_adaption_dataset.copy()
-
-            feature_columns = [
-                column
-                for column in training_df.select_dtypes(
-                    include=[np.number]
-                ).columns
-                if column not in ["risk_score", "high_risk"]
+        if st.button("Run local dataset adaptation", key="local_adapt_dataset"):
+            adapted = st.session_state.local_adaption_dataset.copy()
+            feature_cols = [
+                col for col in adapted.select_dtypes(include=[np.number]).columns
+                if col != "high_risk_proxy_label"
             ]
-
-            adapted_df = training_df.copy()
-
-            for column in feature_columns:
-
-                mean_value = adapted_df[column].mean()
-                std_value = adapted_df[column].std()
-
-                if pd.isna(std_value) or std_value == 0:
+            for col in feature_cols:
+                mean_value = float(adapted[col].mean())
+                std_value = float(adapted[col].std())
+                if not np.isfinite(std_value) or std_value == 0:
                     std_value = 1.0
-
-                adapted_df[column] = (
-                    adapted_df[column] - mean_value
-                ) / std_value
-
-            st.session_state.local_adapted_dataset = adapted_df
-            st.session_state.local_adaption_result = {
-                "status": "completed",
-                "records": len(adapted_df),
-                "features": len(feature_columns)
-            }
-
-            st.success("Local dataset adaptation completed.")
-
-        if st.session_state.get("local_adaption_result"):
-
-            result = st.session_state.local_adaption_result
-
-            st.json(result)
-
+                adapted[col] = (adapted[col] - mean_value) / std_value
+            st.session_state.local_adapted_dataset = adapted
+            st.success("Local feature normalization completed.")
+        if "local_adapted_dataset" in st.session_state:
+            st.dataframe(st.session_state.local_adapted_dataset.head(10), use_container_width=True, hide_index=True)
             st.download_button(
                 "Download adapted dataset",
-                st.session_state.local_adapted_dataset.to_csv(
-                    index=False
-                ),
-                "fireline_adapted_dataset.csv",
-                "text/csv"
+                st.session_state.local_adapted_dataset.to_csv(index=False),
+                "fireline_local_adapted_data.csv",
+                "text/csv",
+                key="download_local_adapted"
             )
-
     else:
-        st.info(
-            "Generate the local training dataset before starting adaptation."
-        )
+        st.info("Generate the local training dataset first.")
 
     st.divider()
 
-    # --------------------------------------------------
-    # 4. LOCAL MODEL TRAINING AND EVALUATION
-    # --------------------------------------------------
-
+    # 4. Train and evaluate local predictive model
     st.markdown("### 4. Train and evaluate the local model")
-
-    st.write(
-        "Train FIRELINE's existing Random Forest predictor "
-        "and display its holdout proxy-label evaluation."
-    )
-
-    if st.button("Train local Random Forest model"):
-
+    st.write("Train FIRELINE's local Random Forest model using its existing training pipeline.")
+    if st.button("Train local Random Forest model", key="local_train_model"):
         try:
-            with st.spinner("Training local predictive model..."):
-
+            with st.spinner("Training the local model..."):
                 model, score, features = train_predictor(data, env)
-
-                st.session_state.local_adaption_model_score = score
-                st.session_state.local_adaption_model_features = features
-
+            st.session_state.local_adaption_model_score = float(score)
+            st.session_state.local_adaption_model_features = list(features)
             st.success("Local model training completed.")
-
-        except Exception as e:
-            st.error(f"Model training failed: {e}")
+        except Exception as exc:
+            st.error(f"Local model training failed: {exc}")
 
     if "local_adaption_model_score" in st.session_state:
+        st.metric("Holdout proxy-label accuracy", f"{st.session_state.local_adaption_model_score:.1%}")
+        st.write("**Model features:**", ", ".join(st.session_state.local_adaption_model_features))
+        st.caption("This score uses simulated proxy labels; it is not validated real-world wildfire prediction accuracy.")
 
-        st.metric(
-            "Holdout proxy-label accuracy",
-            f"{st.session_state.local_adaption_model_score:.1%}"
-        )
+    st.caption("Local demo only: this page does not submit cloud jobs, consume external credits, or claim a live Adaption API connection.")
 
-        st.write(
-            "**Model features:**",
-            ", ".join(
-                st.session_state.local_adaption_model_features
-            )
-        )
 
-        st.caption(
-            "This score measures performance against simulated proxy labels. "
-            "It is not validated real-world wildfire prediction accuracy."
-        )
-
-    st.divider()
-
-    st.caption(
-        "FIRELINE Local Demo Mode does not submit cloud jobs, "
-        "consume external credits, or claim a live Adaption AI connection."
-    )
-
+# --------------------------------------------------
 # PAGE 5 - ABOUT & SUBMISSION
 # --------------------------------------------------
 

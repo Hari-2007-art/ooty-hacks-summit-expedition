@@ -1,4 +1,3 @@
-
 import numpy as np
 
 from sklearn.ensemble import RandomForestClassifier
@@ -11,7 +10,6 @@ from sklearn.metrics import accuracy_score
 # ============================================================
 
 def risk_map(grid, env):
-
     veg = np.asarray(grid["vegetation"], dtype=float)
     moist = np.asarray(grid["moisture"], dtype=float)
     slope = np.asarray(grid["slope"], dtype=float) / 45
@@ -37,7 +35,6 @@ def risk_map(grid, env):
 # ============================================================
 
 def _features(grid, env):
-
     shape = grid["elevation"].shape
 
     return np.stack([
@@ -56,12 +53,10 @@ def _features(grid, env):
 # ============================================================
 
 def train_predictor(grid, env):
-
     X = _features(grid, env).reshape(-1, 7)
     risk = risk_map(grid, env).ravel()
 
     rng = np.random.default_rng(11)
-
     y = (
         risk + rng.normal(0, 0.055, len(risk)) > 0.53
     ).astype(int)
@@ -83,11 +78,7 @@ def train_predictor(grid, env):
     )
 
     model.fit(Xtr, ytr)
-
-    accuracy = accuracy_score(
-        yte,
-        model.predict(Xte)
-    )
+    accuracy = accuracy_score(yte, model.predict(Xte))
 
     feature_names = [
         "elevation",
@@ -107,10 +98,7 @@ def train_predictor(grid, env):
 # ============================================================
 
 def _spread_probability(risk, grid, env, dy, dx):
-
-    angle = np.degrees(
-        np.arctan2(dx, -dy)
-    ) % 360
+    angle = np.degrees(np.arctan2(dx, -dy)) % 360
 
     diff = np.radians(
         (angle - env["wind_dir"] + 180) % 360 - 180
@@ -154,16 +142,10 @@ def simulate(
     steps=24,
     units=4
 ):
-
     rng = np.random.default_rng(2026)
-
     risk = risk_map(grid, env)
 
-    fire = np.asarray(
-        grid["initial_fire"],
-        dtype=bool
-    ).copy()
-
+    fire = np.asarray(grid["initial_fire"], dtype=bool).copy()
     rows, cols = fire.shape
 
     if not fire.any():
@@ -181,11 +163,9 @@ def simulate(
     burned = fire.copy()
 
     frames = []
-
     used = 0
     travel = 0
     contained = None
-
     cooldown = [0 for _ in agents]
 
     neighbors = [
@@ -200,35 +180,26 @@ def simulate(
     ]
 
     for t in range(steps):
-
         fy, fx = np.where(fire)
 
         if len(fx) == 0:
-
             contained = t * 10 if contained is None else contained
-
             frames.append({
                 "fire": fire.copy(),
                 "agents": agents.copy()
             })
-
             break
 
         new_agents = []
 
         for idx, (ay, ax) in enumerate(agents):
-
             if strategy == "baseline":
-
                 target_idx = np.argmin(
                     (fy - ay) ** 2 + (fx - ax) ** 2
                 )
-
                 ty = int(fy[target_idx])
                 tx = int(fx[target_idx])
-
             else:
-
                 scores = (
                     risk[fy, fx]
                     + 0.15 / (
@@ -237,9 +208,7 @@ def simulate(
                         )
                     )
                 )
-
                 target_idx = int(np.argmax(scores))
-
                 ty = int(fy[target_idx])
                 tx = int(fx[target_idx])
 
@@ -247,43 +216,32 @@ def simulate(
             nx = ax + int(np.sign(tx - ax))
 
             travel += abs(ny - ay) + abs(nx - ax)
-
             new_agents.append((ny, nx))
 
             radius = 2 if strategy == "optimized" else 1
 
             if cooldown[idx] <= 0:
-
                 y0 = max(0, ny - radius)
                 y1 = min(rows, ny + radius + 1)
-
                 x0 = max(0, nx - radius)
                 x1 = min(cols, nx + radius + 1)
 
                 patch = fire[y0:y1, x0:x1]
-
                 before = int(patch.sum())
 
                 if before:
-
                     patch[:] = False
-
                     used += before
-
                     cooldown[idx] = 1
-
             else:
-
                 cooldown[idx] -= 1
 
         agents = new_agents
 
-        # FIRE PROPAGATION
-
+        # Fire propagation
         nxt = fire.copy()
 
         for dy, dx in neighbors:
-
             shifted = np.roll(
                 np.roll(fire, dy, axis=0),
                 dx,
@@ -291,48 +249,34 @@ def simulate(
             )
 
             probability = _spread_probability(
-                risk,
-                grid,
-                env,
-                dy,
-                dx
+                risk, grid, env, dy, dx
             )
 
-            # Prevent wrap-around propagation
-
+            # Prevent wrap-around propagation at grid edges.
             if dy == -1:
                 shifted[-1, :] = False
-
             if dy == 1:
                 shifted[0, :] = False
-
             if dx == -1:
                 shifted[:, -1] = False
-
             if dx == 1:
                 shifted[:, 0] = False
 
             ignition = (
                 shifted
                 & (~fire)
-                & (
-                    rng.random((rows, cols))
-                    < probability
-                )
+                & (rng.random((rows, cols)) < probability)
             )
 
             nxt |= ignition
 
-        # PRESERVE BOUNDARIES
-
+        # Preserve existing burning cells at the grid boundaries.
         nxt[0, :] |= fire[0, :]
         nxt[-1, :] |= fire[-1, :]
-
         nxt[:, 0] |= fire[:, 0]
         nxt[:, -1] |= fire[:, -1]
 
         fire = nxt
-
         burned |= fire
 
         frames.append({
@@ -346,8 +290,7 @@ def simulate(
 
     burned_count = int(np.count_nonzero(burned))
 
-    # Each 100m x 100m cell represents one hectare.
-
+    # At 100 m x 100 m per cell, each cell represents one hectare.
     burned_area_ha = float(burned_count)
 
     return {
@@ -356,11 +299,9 @@ def simulate(
         "burned_area_ha": burned_area_ha,
         "burned_mask": burned.copy(),
         "initial_fire": initial.copy(),
-
         "containment_min": (
             contained if contained is not None else steps * 10
         ),
-
         "resource_units": used,
         "travel_cells": travel,
         "strategy": strategy
@@ -372,15 +313,11 @@ def simulate(
 # ============================================================
 
 def getattr_metric(data, key):
-
+    """Convert scalar or legacy array metrics into numeric values."""
     value = data[key]
 
     if isinstance(value, np.ndarray):
-
-        if value.dtype == bool:
-            return float(np.count_nonzero(value))
-
-        return float(np.sum(value))
+        return float(np.count_nonzero(value)) if value.dtype == bool else float(np.sum(value))
 
     if isinstance(value, (bool, np.bool_)):
         return int(value)
@@ -392,21 +329,8 @@ def getattr_metric(data, key):
 # 8. BASELINE VS AI-ASSISTED COMPARISON
 # ============================================================
 
-
-
 def compare_runs(base, opt):
-
     rows = []
-
-    def to_number(value):
-
-        if isinstance(value, np.ndarray):
-            return float(np.count_nonzero(value)) if value.dtype == bool else float(np.sum(value))
-
-        if isinstance(value, (bool, np.bool_)):
-            return float(int(value))
-
-        return float(value)
 
     metrics = [
         ("burned_area_ha", "Burned area (ha)"),
@@ -416,42 +340,35 @@ def compare_runs(base, opt):
     ]
 
     for metric, label in metrics:
+        baseline_value = getattr_metric(base, metric)
+        optimized_value = getattr_metric(opt, metric)
 
-        rows.extend([
-            {
-                "Metric": label,
-                "Strategy": "Baseline",
-                "Value": to_number(base[metric])
-            },
-            {
-                "Metric": label,
-                "Strategy": "Optimized",
-                "Value": to_number(opt[metric])
-            }
-        ])
+        rows.append({
+            "Metric": label,
+            "Strategy": "Baseline",
+            "Value": baseline_value
+        })
 
-    br = to_number(base["burned_area_ha"])
-    orr = to_number(opt["burned_area_ha"])
+        rows.append({
+            "Metric": label,
+            "Strategy": "Optimized",
+            "Value": optimized_value
+        })
+
+    br = getattr_metric(base, "burned_area_ha")
+    opt_burn = getattr_metric(opt, "burned_area_ha")
 
     burn_reduction = (
-        100 * (br - orr) / max(br, 1)
+        ((br - opt_burn) / br) * 100 if br > 0 else 0.0
     )
 
-    base_resources = to_number(base["resource_units"])
-    opt_resources = to_number(opt["resource_units"])
+    base_resources = getattr_metric(base, "resource_units")
+    opt_resources = getattr_metric(opt, "resource_units")
 
     resource_reduction = (
-        100 * (base_resources - opt_resources)
-        / max(base_resources, 1)
+        ((base_resources - opt_resources) / base_resources) * 100
+        if base_resources > 0 else 0.0
     )
-
-    return {
-        "rows": rows,
-        "burn_reduction": float(burn_reduction),
-        "resource_reduction": float(resource_reduction)
-    }
-
-
 
     return {
         "rows": rows,
